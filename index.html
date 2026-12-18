@@ -226,7 +226,7 @@
    Fonte única: cada guarda tem equipeId. Membros, supervisor e
    agentes de uma equipe são sempre derivados dos guardas.
    ============================================================ */
-const VERSAO_APP = '2026.11.24.3';   // mostrada na tela de login; ao mudar, troque também o CACHE do sw.js
+const VERSAO_APP = '2026.12.18.1';   // mostrada na tela de login; ao mudar, troque também o CACHE do sw.js
 // Chaves ANTIGAS (versão que guardava tudo no navegador): esta versão só as lê, para o envio único ao servidor
 const STORAGE_KEY = 'escalasGM.pinhais.v1';
 const BACKUP_KEY = 'escalasGM.pinhais.backup.v1';
@@ -3618,7 +3618,7 @@ function viewDocs() {
       ${ed ? navData("docMes=new Date(docMes.getFullYear(),docMes.getMonth()-1,1);render()", nomeMes(docMes), "docMes=new Date(docMes.getFullYear(),docMes.getMonth()+1,1);render()")
            : navData("docDia=addDays(docDia,-1);render()", `${DIA_NOME[docDia.getDay()]}, ${br(docDia)}`, "docDia=addDays(docDia,1);render()")}
       <div class="flex gap-2 flex-wrap"><button onclick="imprimirDoc()" class="${BTN_P}">Imprimir / PDF</button>
-        <button onclick="baixarDoc()" class="${BTN_O}">Baixar arquivo</button>${ed ? '' : `<button onclick="copiarBoletim()" class="${BTN_O}">Copiar texto</button>`}</div></div>
+        <button onclick="baixarDoc()" class="${BTN_O}">Baixar arquivo</button>${ed ? `<button onclick="baixarPlanilhaEdital()" class="${BTN_O}">Planilha (Excel / Google Planilhas)</button>` : `<button onclick="copiarBoletim()" class="${BTN_O}">Copiar texto</button>`}</div></div>
     ${ed ? '' : `<div class="${CARD} p-3 mb-3 no-print"><div class="grid gap-3 md:grid-cols-4"><div><label class="block text-sm font-medium mb-1">Nº do boletim</label>
       <input value="${esc(docNumBoletim)}" oninput="docNumBoletim=this.value.trim();atualizarFolha()" class="${INPUT}" placeholder="Ex.: 277/2026"></div></div>
       <label class="block text-sm font-medium mb-1 mt-3">Avisos do dia (saem no boletim)</label>
@@ -3648,6 +3648,82 @@ function imprimirDoc() {
 }
 async function copiarBoletim() { (await copiarTexto(boletimTexto(boletimDados(iso(docDia))))) ? toast('Texto do boletim copiado') : toast('Não foi possível copiar', 'error'); }
 function htmlAutonomo() { return `<!doctype html><html lang="pt-BR"><head><meta charset="utf-8"><title>${esc(nomeArquivoDoc())}</title><style>body{margin:0;background:#fff}${DOC_CSS}${DOC_CSS_SUP}${DOC_CSS_EE}${pageCss()}</style></head><body><div class="doc-folha${docPaisagem() ? ' paisagem' : ''}">${folhaAtual()}</div></body></html>`; }
+/* ---------- Edital em planilha (.xlsx): mesmas seções, cores e blocos do PDF; abre no Excel e no Google Planilhas ----------
+   Lê o próprio HTML do edital (editalHTML), então tudo que sai no PDF sai na planilha. Grade de 14 colunas (cartões 7+7, calendário 2 por dia). */
+function planilhaEdital(ano, mes) {
+  const W = 14, LARG = 6.0, rows = [], merges = [], alt = {}, raiz = document.createElement('div'); raiz.innerHTML = editalHTML(ano, mes);
+  const AZ = '173B66', CZ = '5B6675', TXT = '111827', VM = 'B91C1C';
+  const T = el => el ? el.textContent.replace(/\s+/g, ' ').trim() : '';
+  const Tq = el => el ? [...el.childNodes].map(n => n.nodeType === 3 ? n.textContent.replace(/\s+/g, ' ') : n.tagName === 'DIV' ? '\n' + Tq(n) : Tq(n)).join('').replace(/ *\n */g, '\n').trim() : '';   // blocos internos viram linhas
+  const lado = (cor, st) => ({ style: st || 'thin', color: { rgb: cor } });
+  const est = o => ({ font: { name: 'Arial', sz: o.sz || 9, bold: !!o.b, italic: !!o.i, color: { rgb: o.cor || TXT } },
+    fill: o.bg ? { patternType: 'solid', fgColor: { rgb: o.bg } } : { patternType: 'none' }, alignment: { horizontal: o.h || 'left', vertical: o.v || 'center', wrapText: o.wrap !== false, indent: o.ind || 0 }, border: o.bd || {} });
+  const nova = h => { rows.push([]); alt[rows.length - 1] = h || 15; return rows.length - 1; };
+  const cel = (r, c0, span, v, o) => { o = o || {}; for (let c = c0; c < c0 + span; c++) rows[r][c] = { v: c === c0 ? v : '', s: est(o) }; if (span > 1) merges.push({ s: { r, c: c0 }, e: { r, c: c0 + span - 1 } }); };
+  const altura = (txt, span, sz) => Math.max(15, Math.ceil(String(txt || '').length / Math.max(1, span * LARG * (9.5 / (sz || 9)) * 1.05)) * ((sz || 9) + 4) + 2);
+  const bordaBloco = (r0, r1, c0, c1, cor) => { for (let r = r0; r <= r1; r++) for (let c = c0; c <= c1; c++) { const x = rows[r][c] || (rows[r][c] = { v: '', s: est({}) }), b = x.s.border = x.s.border || {};
+    if (r === r0) b.top = lado(cor); if (r === r1) b.bottom = lado(cor); if (c === c0) b.left = lado(cor); if (c === c1) b.right = lado(cor); } };
+  const vermelho = el => !!el.querySelector('.tr-doc');
+
+  const cab = el => { const l = [...el.querySelectorAll('.of-txt > div')].map(T), a = nova(16), b = nova(24), c = nova(18);
+    cel(a, 3, 8, l[0] || '', { sz: 8, cor: CZ, h: 'center' }); cel(b, 3, 8, l[1] || '', { sz: 14, b: 1, cor: AZ, h: 'center' }); cel(c, 3, 8, l[2] || '', { sz: 10, b: 1, cor: AZ, h: 'center' });
+    for (let k = 0; k < W; k++) { const x = rows[c][k] || (rows[c][k] = { v: '', s: est({}) }); x.s.border = { bottom: lado(AZ, 'medium') }; }
+    [a, b, c].forEach(r => { for (let k = 0; k < W; k++) if (!rows[r][k]) rows[r][k] = { v: '', s: est({}) }; }); };
+  const titulo = el => { nova(8); const h = nova(28), s = nova(18), n = nova(14); cel(h, 0, W, T(el.querySelector('h1')), { sz: 18, b: 1, h: 'center' }); cel(s, 0, W, T(el.querySelector('.of-sub')), { sz: 11, cor: '374151', h: 'center' }); cel(n, 0, W, T(el.querySelector('.of-nota')), { sz: 8.5, cor: '6B7280', h: 'center' }); nova(6); };
+  const barra = (sec, verm) => { const b = T(sec.querySelector('.sec-tit b')), sm = T(sec.querySelector('.sec-tit small')), r = nova(20), cor = verm ? VM : AZ;
+    cel(r, 0, sm ? 9 : W, b, { sz: 10, b: 1, cor, bg: 'F3F6FA', ind: 1 }); if (sm) cel(r, 9, 5, sm, { sz: 8.5, cor: CZ, bg: 'F3F6FA', h: 'right' });
+    rows[r][0].s.border = { left: lado(cor, 'thick') }; };
+  const linhaFim = () => nova(6);
+
+  // cartões de equipe: dois por linha (7 colunas cada)
+  const cartoes = body => {
+    const cards = [...body.querySelectorAll('.card')], desc = cards.map(cd => { const L = [], h = cd.querySelector('.card-h'), cls = h.className;
+      L.push({ h: 20, c: [[0, 7, T(h), { sz: 10, b: 1, cor: 'FFFFFF', bg: cls.includes('dia') ? 'B45309' : cls.includes('noite') ? '3730A3' : AZ, ind: 1 }]] });
+      const sb = cd.querySelector('.card-sub'); if (sb) L.push({ h: 16, c: [[0, 7, T(sb), { sz: 8, cor: CZ, bg: 'F3F6FA', ind: 1 }]] });
+      const sup = cd.querySelector('.card-sup'); if (sup) { const nome = [...sup.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(' '); L.push({ h: 17, c: [[0, 2, 'SUPERVISOR', { sz: 7.5, cor: CZ, ind: 1 }], [2, 3, nome, { sz: 9.5, b: 1 }], [5, 2, T(sup.querySelector('i')), { sz: 8, cor: '7B8696' }]] }); }
+      const uls = [...cd.querySelectorAll('.card-nomes ul')].map(u => [...u.querySelectorAll('li')].map(li => ({ t: T(li), vz: li.classList.contains('vz'), v: vermelho(li) }))), um = cd.querySelector('.card-nomes.um');
+      const n = Math.max(0, ...uls.map(u => u.length));
+      for (let i = 0; i < n; i++) { const cc = []; uls.forEach((u, k) => { const x = u[i]; if (!x) return; const sp = um ? 7 : k === 0 ? 4 : 3, c0 = um ? 0 : k === 0 ? 0 : 4; cc.push([c0, sp, x.t, { sz: 9, cor: x.v ? VM : x.vz ? '9AA5B4' : TXT, b: x.v, ind: 1, bd: { bottom: lado('E1E6EE', 'hair') } }]); }); L.push({ h: Math.max(...cc.map(x => altura(x[2], x[1], 9))), c: cc }); }
+      const ce = cd.querySelector('.card-cent'); if (ce) { const tx = [...ce.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent.trim()).join(' '); L.push({ h: altura(tx, 5, 9), c: [[0, 2, 'CENTRAL', { sz: 7.5, cor: CZ, bg: 'FAFBFC', ind: 1 }], [2, 5, tx, { sz: 9, bg: 'FAFBFC' }]] }); }
+      return L; });
+    for (let i = 0; i < desc.length; i += 2) { const par = [desc[i], desc[i + 1]].filter(Boolean), n = Math.max(...par.map(p => p.length)), r0 = rows.length;
+      for (let k = 0; k < n; k++) { const h = Math.max(...par.map(p => p[k] ? p[k].h : 0)) || 15, r = nova(h); par.forEach((p, j) => { const L = p[k]; if (L) L.c.forEach(([c0, sp, v, o]) => cel(r, c0 + j * 7, sp, v, o)); else cel(r, j * 7, 7, '', {}); }); }
+      par.forEach((p, j) => bordaBloco(r0, r0 + p.length - 1, j * 7, j * 7 + 6, 'C3CCD8')); nova(7); }
+  };
+  const SPANS = { 1: [14], 2: [7, 7], 3: [5, 5, 4], 4: [4, 4, 3, 3], 5: [3, 3, 3, 3, 2] };
+  const colunas = body => { const cols = [...body.querySelectorAll(':scope > .col')], sp = SPANS[cols.length] || SPANS[5], lista = cols.map(c => [...c.querySelectorAll('li')].map(li => ({ t: T(li), vz: li.classList.contains('vz'), v: vermelho(li) }))), cabs = cols.map(c => T(c.querySelector('.col-h')));
+    if (cabs.some(Boolean)) { const r = nova(17); let c0 = 0; cols.forEach((c, k) => { cel(r, c0, sp[k], cabs[k], { sz: 9, b: 1, cor: AZ, ind: 1, bd: { bottom: lado('B9C4D2') } }); c0 += sp[k]; }); }
+    const n = Math.max(0, ...lista.map(l => l.length)); for (let i = 0; i < n; i++) { let c0 = 0, h = 15; const cc = []; cols.forEach((c, k) => { const x = lista[k][i]; if (x) { cc.push([c0, sp[k], x.t, { sz: 9, cor: x.v ? VM : x.vz ? '9AA5B4' : TXT, b: x.v, ind: 1, bd: { bottom: lado('E1E6EE', 'hair') } }]); h = Math.max(h, altura(x.t, sp[k], 9)); } c0 += sp[k]; }); const r = nova(h); cc.forEach(a => cel(r, ...a)); } };
+  const linhasQ = body => [...body.querySelectorAll('.lin')].forEach(l => { const k = l.querySelector('.k'), kb = T(k && k.querySelector('b')), ks = T(k && k.querySelector('small')), v = l.querySelector('.v'), vt = Tq(v), verm = vermelho(l), r = nova(Math.max(altura(vt, 10, 9), 28));
+    cel(r, 0, 4, `${kb}\n${ks}`, { sz: 9, b: 1, cor: verm ? VM : AZ, ind: 1, bd: { bottom: lado('E1E6EE', 'hair') } }); cel(r, 4, 10, vt, { sz: 9, cor: verm ? VM : TXT, b: verm, bd: { bottom: lado('E1E6EE', 'hair') } }); });
+  const itensFer = body => { const it = [...body.querySelectorAll(':scope > div')].map(d => [T(d.querySelector('b')), T(d.querySelector('span'))]), SP = [5, 5, 4];
+    for (let i = 0; i < it.length; i += 3) { const r = nova(16); it.slice(i, i + 3).forEach(([a, b], k) => { const c0 = SP.slice(0, k).reduce((x, y) => x + y, 0); cel(r, c0, SP[k] - 2, a, { sz: 9, b: 1, ind: 1, bd: { bottom: lado('D6DDE6', 'hair') } }); cel(r, c0 + SP[k] - 2, 2, b, { sz: 9, cor: '374151', h: 'right', bd: { bottom: lado('D6DDE6', 'hair') } }); }); } };
+  const calendario = tb => { const h = nova(17); [...tb.querySelectorAll('thead th')].forEach((th, k) => cel(h, k * 2, 2, T(th), { sz: 9, b: 1, cor: 'FFFFFF', bg: AZ, h: 'center' }));
+    [...tb.querySelectorAll('tbody tr')].forEach(tr => { const r = nova(70); [...tr.children].forEach((td, k) => { const vazio = td.classList.contains('vazio'), fds = td.classList.contains('fds'); let txt = '';
+      if (!vazio) { const dn = td.querySelector('.dn'), fer = dn && dn.querySelector('.fer-t'), dia = dn ? [...dn.childNodes].filter(n => n.nodeType === 3).map(n => n.textContent).join('').trim() : ''; txt = dia + (fer ? '  FERIADO' : '') + '\n' + [...td.querySelectorAll('.ln')].map(l => `${T(l.querySelector('i'))}  ${T(l.querySelector('b'))}`).join('\n'); }
+      cel(r, k * 2, 2, txt, { sz: 8.5, v: 'top', bg: vazio ? 'FFFFFF' : fds ? 'F7F9FB' : 'FFFFFF', bd: { top: lado('D6DDE6'), bottom: lado('D6DDE6'), left: lado('D6DDE6'), right: lado('D6DDE6') } }); }); }); };
+  const secao = (sec, verm) => { barra(sec, verm); [...sec.children].slice(1).forEach(b => {
+    if (b.classList.contains('cards')) cartoes(b); else if (b.classList.contains('cols')) colunas(b); else if (b.classList.contains('linhas')) linhasQ(b); else if (b.classList.contains('fer')) itensFer(b);
+    else if (b.classList.contains('sub-h')) { const r = nova(18); cel(r, 0, W, T(b), { sz: 9, b: 1, cor: AZ, ind: 1 }); }
+    else if (b.matches('table.cal')) calendario(b); else if (b.classList.contains('leg')) { const r = nova(altura(T(b), W, 8)); cel(r, 0, W, T(b), { sz: 8, cor: CZ }); } }); linhaFim(); };
+  const assinatura = el => { nova(26); const l = nova(30); cel(l, 4, 6, '', { bd: { top: lado(TXT) } }); const n = nova(16); cel(n, 4, 6, T(el.querySelector('b')), { sz: 10, b: 1, h: 'center' }); const c = nova(14); cel(c, 4, 6, T(el.querySelector('div:not(.linha)')), { sz: 9, h: 'center' });
+    const d = nova(28); cel(d, 7, 7, T(el.querySelector('.cid')), { sz: 10, cor: '374151', h: 'right', v: 'bottom' }); };
+  [...raiz.children].forEach(el => {
+    if (el.matches('header.of-cab')) cab(el); else if (el.classList.contains('of-titulo')) titulo(el);
+    else if (el.matches('section.sec')) secao(el, false); else if (el.classList.contains('trf-sec')) secao(el.querySelector('section.sec'), true);
+    else if (el.classList.contains('nota-ast')) { const r = nova(14); cel(r, 0, W, T(el), { sz: 8, i: 1, cor: '6B7280' }); nova(4); }
+    else if (el.classList.contains('quebra')) nova(14); else if (el.classList.contains('assin')) assinatura(el); });
+  const ws = {}; rows.forEach((lin, r) => { for (let c = 0; c < W; c++) { const x = lin[c]; if (x) ws[XLSX.utils.encode_cell({ r, c })] = { t: 's', v: x.v, s: x.s }; } });
+  ws['!ref'] = XLSX.utils.encode_range({ s: { r: 0, c: 0 }, e: { r: Math.max(0, rows.length - 1), c: W - 1 } }); ws['!merges'] = merges; ws['!cols'] = Array.from({ length: W }, () => ({ wch: LARG })); ws['!rows'] = rows.map((_, r) => ({ hpt: alt[r] || 15 }));
+  ws['!margins'] = { left: 0.4, right: 0.4, top: 0.5, bottom: 0.5, header: 0.3, footer: 0.3 };
+  const wb = XLSX.utils.book_new(); XLSX.utils.book_append_sheet(wb, ws, `Escala ${MESES_UP[mes]}`.slice(0, 31)); return wb;
+}
+async function baixarPlanilhaEdital() {
+  if (typeof XLSX === 'undefined') { toast('O gerador de planilhas não carregou. Verifique a internet e recarregue.', 'error'); return; }
+  const ano = docMes.getFullYear(), mes = docMes.getMonth();
+  await baixarBinario(`Escala_de_Servico_${MESES_UP[mes]}_${ano}.xlsx`, XLSX.write(planilhaEdital(ano, mes), { bookType: 'xlsx', type: 'array', bookSST: true }));
+  toast('Planilha gerada. No Google Planilhas: Arquivo → Importar → Enviar (ou abra o arquivo pelo Drive).');
+}
 async function baixarDoc() {
   avisoSemLogo();
   const nome = nomeArquivoDoc() + '.html', conteudo = htmlAutonomo();
