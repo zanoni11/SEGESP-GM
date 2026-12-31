@@ -56,9 +56,15 @@ const srv = http.createServer((q, s) => { let u = decodeURIComponent(q.url.split
     out.erroSobre = trPlano(A, B, '2026-10-30', 3, dia(ult, 1)).erro;
     { let h = ''; [ult, dia(apr, -1)].forEach(k => { mesSel = new Date(+k.slice(0, 4), +k.slice(5, 7) - 1, 1); view = 'mes'; render(); h += document.getElementById('main').innerHTML; }); out.vermelho = /eq-cell/.test(h) && /st-tr/.test(h) && /eq-tag/.test(h) && />ÚLT</.test(h) && /TR = transição entre equipes/.test(h); }
     { const ed = editalHTML(2026, 9), edN = editalHTML(2026, 10); out.docEdital = /TRANSFERÊNCIAS DE EQUIPE/.test(ed) && /class="tr-doc"/.test(ed) && /<span class="tr-doc">\([^<]* até \d{2}\/\d{2}; [^<]* a partir de/.test(ed) && /TRANSFERÊNCIAS DE EQUIPE/.test(edN) && /Último plantão em/.test(edN); const ip = ipmFinalHTML(2026, 10); out.docIpm = />TR</.test(ip) && /#fecaca/.test(ip) && /Transição entre equipes/.test(ip); }
+    { const copia = JSON.parse(JSON.stringify(state)), novo = () => { state = normalizarEstado(JSON.parse(JSON.stringify(copia))); state.transferencias = []; _trMemo = { ref: null, n: -1, mapa: {} }; state.guardas.find(x => x.id === 'g1').equipeId = 'e1'; };
+      const escolher = () => { go('equipe'); abrirSeletor('e3'); toggleSel('g1', true); toggleSel('g4', true); confirmarSeletor(); };
+      novo(); escolher(); const travado = $('tr-ok').disabled; $('sl-ate').value = '2026-12-31'; selTrPrev(); $('tr-ok').onclick(); const L = state.transferencias;
+      out.lote = travado && L.length === 2 && L.every(x => x.paraId === 'e3' && x.ultimo <= '2026-12-31' && x.apresentacao >= '2027-01-01') && ['g1', 'g4'].every(id => getGuarda(id).equipeId === 'e3') && /TRANSFERÊNCIAS DE EQUIPE/.test(editalHTML(2027, 0));
+      novo(); escolher(); $('sl-corrige').onclick(); out.loteCorrige = state.transferencias.length === 0 && ['g1', 'g4'].every(id => getGuarda(id).equipeId === 'e3');
+      state = normalizarEstado(copia); _trMemo = { ref: null, n: -1, mapa: {} }; }
     out.telasDepois = telas();
     formGuarda(g.id); out.hist = /Histórico de equipe/.test(document.getElementById('m-body').innerText); closeModal(); trCancelar(t.id); const f = _confirmFn; _confirmFn = null; closeModal(); f && f();
-    out.cancelou = state.transferencias.length === 0 && g.equipeId === A && cods('2026-09-01', '2026-12-31').indexOf('TR') < 0;
+    out.cancelou = state.transferencias.length === 0 && getGuarda(g.id).equipeId === A && cods('2026-09-01', '2026-12-31').indexOf('TR') < 0;
     return out; });
   ok(r.dia31 && r.campoVazio && r.previaPerto, 'o último dia informado (31/10) vale; o campo começa vazio e a prévia mostra a escala em volta', r);
   ok(r.trabalha31 && r.nota, 'o guarda trabalha o dia 31/10 na equipe de origem e o edital diz "até 31/10; ... a partir de"', r);
@@ -79,6 +85,7 @@ const srv = http.createServer((q, s) => { let u = decodeURIComponent(q.url.split
   ok(r.docEdital, 'o edital (Documentos) destaca em vermelho as transferências: nota ao lado do nome e seção própria com datas', r.docEdital);
   ok(r.docIpm, 'a escala final do IPM marca a transição como TR em vermelho, com legenda', r.docIpm);
   ok(r.telasDepois.length === 0, 'as telas principais abrem sem erro com a transferência registrada', r.telasDepois);
+  ok(r.lote && r.loteCorrige, 'Adicionar guardas registra a transferência de cada um (sai no edital); a correção de cadastro não registra', r);
   ok(r.hist && r.cancelou, 'o histórico aparece na ficha e o cancelamento desfaz tudo', r);
   ok(erros.length === 0, 'sem erros de JS', erros);
   await browser.close(); srv.close();

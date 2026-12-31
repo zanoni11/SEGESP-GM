@@ -29,7 +29,7 @@
 ## Limites conhecidos
 
 - Remover o guarda de uma equipe sem indicar a nova continua valendo para todas as datas.
-- Em **Cadastros → Equipes → adicionar guardas** (seleção em lote), mover quem já tem equipe também vale para todas as datas; serve para corrigir cadastro errado. Para trocar sem alterar o passado, use a ficha do guarda.
+- Em **Equipes → + Adicionar guardas**, mover quem já tem equipe pede o último dia na equipe atual e registra a transferência de cada um. A opção "Foi erro de cadastro" muda a equipe em todas as datas e não aparece no edital.
 - Requalificação, contagem de horas extras por equipe e Escala Especial usam a equipe atual (a Escala Especial usa o turno por data, que já considera a transição).
 - O "último plantão" segue o ciclo da equipe; férias e afastamentos do guarda não deslocam a data.
 
