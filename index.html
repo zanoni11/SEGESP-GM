@@ -226,7 +226,7 @@
    Fonte única: cada guarda tem equipeId. Membros, supervisor e
    agentes de uma equipe são sempre derivados dos guardas.
    ============================================================ */
-const VERSAO_APP = '2026.12.18.1';   // mostrada na tela de login; ao mudar, troque também o CACHE do sw.js
+const VERSAO_APP = '2026.12.31.1';   // mostrada na tela de login; ao mudar, troque também o CACHE do sw.js
 // Chaves ANTIGAS (versão que guardava tudo no navegador): esta versão só as lê, para o envio único ao servidor
 const STORAGE_KEY = 'escalasGM.pinhais.v1';
 const BACKUP_KEY = 'escalasGM.pinhais.backup.v1';
@@ -1528,6 +1528,7 @@ function novoGuardaDoSeletor() { formGuarda(null, { voltarSeletor: sel.eqId }); 
 function confirmarSeletor() {
   const eq = getEquipe(sel.eqId), ids = [...sel.escolhidos], gs = ids.map(getGuarda).filter(Boolean);
   if (!gs.length) return;
+  sel.troca = null;
   const transf = gs.filter(g => g.equipeId && g.equipeId !== eq.id);
   const passoSup = () => {
     const novosSup = gs.filter(g => g.funcao === 'supervisor'), atuais = supervisores(eq.id);
@@ -1540,16 +1541,31 @@ function confirmarSeletor() {
         </div>`, `<button onclick="abrirSeletor('${eq.id}',true)" class="${BTN_G} w-full">Voltar</button>`);
     } else aplicarSeletor('manter');
   };
-  if (transf.length) {
+  if (transf.length) {   // quem já tem equipe: registra a transferência (com data) ou, se for erro de cadastro, só corrige
     openModal('Transferência de equipe', `<p class="text-sm text-slate-700 mb-2">Estes guardas serão transferidos para <b>${esc(eq.nome)}</b>:</p>
-      <ul class="text-sm space-y-1">${transf.map(g => `<li>• ${esc(g.nomeGuerra || g.nomeCompleto)} <span class="text-slate-500">(sai de ${esc(getEquipe(g.equipeId).nome)})</span></li>`).join('')}</ul>
-      <p class="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-lg p-2 mt-2">Atenção: aqui a mudança vale para <b>todas as datas</b> (serve para corrigir um cadastro errado). Para trocar de equipe <b>sem alterar a escala anterior</b>, abra a ficha do guarda, mude a Equipe e salve: o sistema registra o último plantão, a folga e a apresentação.</p>`,
-      `<div class="flex gap-2 justify-end"><button onclick="abrirSeletor('${eq.id}',true)" class="${BTN_G}">Voltar</button><button id="tr-ok" class="${BTN_P}">Transferir</button></div>`);
-    $('tr-ok').onclick = passoSup;
+      <div class="grid grid-cols-2 gap-2 mb-2"><div><label class="block text-xs text-slate-500 mb-1" for="sl-ate">Último dia na equipe atual</label><input id="sl-ate" type="date" onchange="selTrPrev()" class="${INPUT}"></div>
+        <div><label class="block text-xs text-slate-500 mb-1" for="sl-folga">Folga mínima (dias)</label><input id="sl-folga" type="number" min="0" value="${TR_FOLGA_MIN}" oninput="selTrPrev()" class="${INPUT}"></div></div>
+      <div id="sl-prev"></div>
+      <button id="sl-corrige" class="tt w-full mt-3 rounded-lg border border-dashed border-slate-300 text-xs text-slate-600 px-2">Foi erro de cadastro: mudar em todas as datas, sem registrar a troca</button>`,
+      `<div class="flex gap-2 justify-end"><button onclick="abrirSeletor('${eq.id}',true)" class="${BTN_G}">Voltar</button><button id="tr-ok" class="${BTN_P}">Registrar transferência</button></div>`);
+    sel.transf = transf.map(g => g.id); selTrPrev();
+    $('tr-ok').onclick = () => { const L = selTrPlanos(); if (L.some(x => x.p.erro)) return; sel.troca = { itens: L, folgaMin: Math.max(0, parseInt($('sl-folga').value, 10) || 0) }; passoSup(); };
+    $('sl-corrige').onclick = () => { sel.troca = null; passoSup(); };
   } else passoSup();
 }
+function selTrPlanos() {   // plano de transferência de cada guarda escolhido que já tem equipe
+  const ate = $('sl-ate').value, folgaMin = Math.max(0, parseInt($('sl-folga').value, 10) || 0);
+  return sel.transf.map(id => ({ id, p: trPlanoGuarda(id, sel.eqId, ate, folgaMin) }));
+}
+function selTrPrev() {
+  const L = selTrPlanos(), erro = L.some(x => x.p.erro), ok = $('tr-ok'), ate = $('sl-ate').value;
+  $('sl-prev').innerHTML = `<ul class="text-sm space-y-1">${L.map(({ id, p }) => { const g = getGuarda(id);
+    return `<li>• ${esc(g.nomeGuerra || g.nomeCompleto)} <span class="text-slate-500">(sai de ${esc(getEquipe(g.equipeId).nome)})</span>${!ate ? '' : p.erro ? `<div class="text-xs text-red-700">${esc(p.erro)}</div>` : `<div class="text-xs text-slate-600">último plantão ${br(p.ult)} · apresentação ${br(p.apr)}</div>`}</li>`; }).join('')}</ul>${ate ? '' : '<p class="text-xs text-amber-800 mt-2">Informe o último dia na equipe atual para registrar a troca.</p>'}`;
+  ok.disabled = erro; ok.classList.toggle('opacity-50', erro);
+}
 function aplicarSeletor(modo) {
-  const eqId = sel.eqId, atuais = supervisores(eqId), ids = [...sel.escolhidos];
+  const eqId = sel.eqId, atuais = supervisores(eqId), ids = [...sel.escolhidos], troca = sel.troca;
+  if (troca) troca.itens.forEach(({ id, p }) => trRegistrar(getGuarda(id), eqId, p, troca.folgaMin, ''));
   if (modo === 'sem') atuais.forEach(s => { s.equipeId = null; });
   if (modo === 'agente') atuais.forEach(s => { s.funcao = 'agente'; });
   ids.forEach(id => { const g = getGuarda(id); if (g) g.equipeId = eqId; });
@@ -2818,7 +2834,11 @@ function trPlano(deId, paraId, ate, folgaMin, manual) {
 function trLer() { return { para: $('tr-para').value, ate: $('tr-ate').value, folgaMin: Math.max(0, parseInt($('tr-folga').value, 10) || 0), apr: $('tr-apr').value, mot: $('tr-mot').value.trim() }; }
 function trPlanoDe(gid) {
   const g = getGuarda(gid), v = trLer(); if (!g || !v.para || !v.ate) return { erro: 'Informe a nova equipe e o último dia de trabalho na equipe atual.' };
-  const ult = transfsDe(gid).slice(-1)[0], p = trPlano(g.equipeId, v.para, v.ate, v.folgaMin, v.apr);
+  return trPlanoGuarda(gid, v.para, v.ate, v.folgaMin, v.apr);
+}
+function trPlanoGuarda(gid, para, ate, folgaMin, manual) {   // trPlano + conferência com a transferência anterior do guarda
+  const g = getGuarda(gid); if (!g || !para || !ate) return { erro: 'Informe o último dia de trabalho na equipe atual.' };
+  const ult = transfsDe(gid).slice(-1)[0], p = trPlano(g.equipeId, para, ate, folgaMin, manual);
   if (!p.erro && ult && p.ult < ult.apresentacao) return { erro: `Já existe transferência com apresentação em ${br(ult.apresentacao)}; o último plantão da nova precisa ser a partir dessa data.` };
   return p;
 }
@@ -2853,12 +2873,15 @@ function trPrev(gid) {
     ${p.aviso ? `<div class="text-xs text-amber-800">${esc(p.aviso)}</div>` : ''}
     <div class="text-[11px] text-slate-500">Até ${br(p.ult)} ele aparece na ${esc(de)}; de ${br(iso(addDays(parseISO(p.ult), 1)))} a ${br(iso(addDays(parseISO(p.apr), -1)))} aparece como transição (TR); de ${br(p.apr)} em diante, em ${esc(para)}.</div></div>`;
 }
+function trRegistrar(g, paraId, p, folgaMin, motivo) {   // grava a transferência no estado (quem chama salva)
+  const rec = { id: uid('tr_'), guardaId: g.id, deId: g.equipeId, paraId, ultimo: p.ult, apresentacao: p.apr, folgaMin, motivo, por: quemFez(), em: new Date().toISOString() };
+  const de = getEquipe(g.equipeId).nome, para = getEquipe(paraId).nome;
+  state.transferencias = (state.transferencias || []).concat([rec]); g.equipeId = paraId; _trMemo = { ref: null, n: -1, mapa: {} };
+  auditar('guarda', g.id, 'transferência de equipe', `${g.nomeCompleto}: ${de} até ${br(p.ult)}; folga de ${p.folga.length} dia(s); apresenta-se em ${para} em ${br(p.apr)}${motivo ? ' · ' + motivo : ''}`);
+}
 function trConfirmar(gid) {
   const g = getGuarda(gid), p = trPlanoDe(gid), v = trLer(); if (!g || p.erro || !exigir('tela.cadastros')) return;
-  const rec = { id: uid('tr_'), guardaId: gid, deId: g.equipeId, paraId: v.para, ultimo: p.ult, apresentacao: p.apr, folgaMin: v.folgaMin, motivo: v.mot, por: quemFez(), em: new Date().toISOString() };
-  const de = getEquipe(g.equipeId).nome, para = getEquipe(v.para).nome;
-  state.transferencias = (state.transferencias || []).concat([rec]); g.equipeId = v.para; _trMemo = { ref: null, n: -1, mapa: {} };
-  auditar('guarda', gid, 'transferência de equipe', `${g.nomeCompleto}: ${de} até ${br(p.ult)}; folga de ${p.folga.length} dia(s); apresenta-se em ${para} em ${br(p.apr)}${v.mot ? ' · ' + v.mot : ''}`);
+  const para = getEquipe(v.para).nome; trRegistrar(g, v.para, p, v.folgaMin, v.mot);
   save(); closeModal(); render(); toast(`Transferência registrada: apresenta-se em ${para} em ${br(p.apr)}`);
   const pr = problemasEquipe(v.para); if (pr.some(x => x.includes('supervisores'))) setTimeout(() => toast(`${para}: ${pr.join(', ')}`, 'warn'), 300);
 }
