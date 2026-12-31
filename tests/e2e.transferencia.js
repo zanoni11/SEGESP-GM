@@ -63,7 +63,10 @@ const srv = http.createServer((q, s) => { let u = decodeURIComponent(q.url.split
       novo(); escolher(); $('sl-corrige').onclick(); out.loteCorrige = state.transferencias.length === 0 && ['g1', 'g4'].every(id => getGuarda(id).equipeId === 'e3');
       state = normalizarEstado(copia); _trMemo = { ref: null, n: -1, mapa: {} }; }
     { const copia = JSON.parse(JSON.stringify(state)); state.guardas.push({ id: 'gc', nomeCompleto: 'COORD TESTE', nomeGuerra: 'COORDTESTE', matricula: '901', funcao: 'coordenador', equipeId: 'e1' }); state.ausencias.push({ id: 'auc', guardaId: 'gc', tipo: 'ferias', inicio: '2027-01-25', fim: '2027-02-08', obs: '' });
-      const j = editalHTML(2027, 0), f = editalHTML(2027, 1); out.feriasCoord = j.split('COORDTESTE').length === 2 && /<b>COORDTESTE<\/b><span>25 À 08\/02/.test(j) && f.includes('<b>COORDTESTE</b>'); state = normalizarEstado(copia); _trMemo = { ref: null, n: -1, mapa: {} }; }
+      const j = editalHTML(2027, 0), f = editalHTML(2027, 1); out.feriasCoord = j.split('COORDTESTE').length === 2 && /<b>COORDTESTE<\/b><span>25 À 08\/02/.test(j) && f.includes('<b>COORDTESTE</b>');
+      const fe = (guardaId, inicio, fim) => state.ausencias.push({ id: 'x' + state.ausencias.length, guardaId, tipo: 'ferias', inicio, fim, obs: '' });
+      fe('gc', '2027-01-25', '2027-02-08'); fe('g5', '2027-01-04', '2027-01-13'); fe('g5', '2027-01-14', '2027-01-23'); fe('g6', '2027-01-02', '2027-01-06'); fe('g6', '2027-01-20', '2027-01-24');
+      const u = editalHTML(2027, 0), vezes = n => u.split('<b>' + n + '</b>').length - 1; out.feriasUnicas = ['COORDTESTE', 'TESTE5', 'TESTE6'].every(n => vezes(n) === 1) && u.includes('<b>TESTE5</b><span>04 À 23</span>') && u.includes('<b>TESTE6</b><span>02 À 06 E 20 À 24</span>') && state.ausencias.filter(a => a.guardaId === 'g5').length === 2; state = normalizarEstado(copia); _trMemo = { ref: null, n: -1, mapa: {} }; }
     out.telasDepois = telas();
     formGuarda(g.id); out.hist = /Histórico de equipe/.test(document.getElementById('m-body').innerText); closeModal(); trCancelar(t.id); const f = _confirmFn; _confirmFn = null; closeModal(); f && f();
     out.cancelou = state.transferencias.length === 0 && getGuarda(g.id).equipeId === A && cods('2026-09-01', '2026-12-31').indexOf('TR') < 0;
@@ -89,6 +92,7 @@ const srv = http.createServer((q, s) => { let u = decodeURIComponent(q.url.split
   ok(r.telasDepois.length === 0, 'as telas principais abrem sem erro com a transferência registrada', r.telasDepois);
   ok(r.lote && r.loteCorrige, 'Adicionar guardas registra a transferência de cada um (sai no edital); a correção de cadastro não registra', r);
   ok(r.feriasCoord, 'férias de coordenador saem no quadro de férias do edital, e ele segue fora das listas de equipe', r);
+  ok(r.feriasUnicas, 'cada guarda sai uma vez no quadro de férias: períodos seguidos ou repetidos se juntam, separados ficam na mesma linha', r);
   ok(r.hist && r.cancelou, 'o histórico aparece na ficha e o cancelamento desfaz tudo', r);
   ok(erros.length === 0, 'sem erros de JS', erros);
   await browser.close(); srv.close();

@@ -226,7 +226,7 @@
    Fonte única: cada guarda tem equipeId. Membros, supervisor e
    agentes de uma equipe são sempre derivados dos guardas.
    ============================================================ */
-const VERSAO_APP = '2026.12.31.2';   // mostrada na tela de login; ao mudar, troque também o CACHE do sw.js
+const VERSAO_APP = '2026.12.31.3';   // mostrada na tela de login; ao mudar, troque também o CACHE do sw.js
 // Chaves ANTIGAS (versão que guardava tudo no navegador): esta versão só as lê, para o envio único ao servidor
 const STORAGE_KEY = 'escalasGM.pinhais.v1';
 const BACKUP_KEY = 'escalasGM.pinhais.backup.v1';
@@ -3370,6 +3370,16 @@ function periodoFerias(a, ano, mes) {
   const f = x => { const d = parseISO(x); return d.getFullYear() === ano && d.getMonth() === mes ? p2(d.getDate()) : `${p2(d.getDate())}/${p2(d.getMonth() + 1)}`; };
   return `${f(a.inicio)} À ${a.fim ? f(a.fim) : '…'}`;
 }
+function feriasPorGuarda(ferias) {                // uma linha por guarda no edital: períodos seguidos ou sobrepostos viram um só; a divisão continua nos lançamentos
+  const m = new Map();
+  [...ferias].sort((a, b) => a.inicio < b.inicio ? -1 : a.inicio > b.inicio ? 1 : 0).forEach(a => {
+    const L = m.get(a.guardaId) || []; if (!L.length) m.set(a.guardaId, L);
+    const u = L[L.length - 1];
+    if (u && (!u.fim || a.inicio <= iso(addDays(parseISO(u.fim), 1)))) { if (u.fim && (!a.fim || a.fim > u.fim)) u.fim = a.fim; }
+    else L.push({ inicio: a.inicio, fim: a.fim });
+  });
+  return [...m].map(([guardaId, periodos]) => ({ guardaId, periodos }));
+}
 /* ---------- Layout oficial: cabeçalho, edital e boletim ---------- */
 const CAB_PADRAO = ['ESTADO DO PARANÁ', 'MUNICÍPIO DE PINHAIS', 'SUPERINTENDÊNCIA DA GUARDA MUNICIPAL'];
 function logoHTML(chave, rotulo) {
@@ -3461,8 +3471,8 @@ function editalHTML(ano, mes) {
 
   // 3) última página: férias, calendário e assinatura
   // o quadro de férias inclui coordenadores e superintendente (que continuam fora das listas de equipe)
-  const linhasF = ferias.map(a => ({ g: getGuarda(a.guardaId), a })).filter(x => x.g).sort((x, y) => x.a.inicio < y.a.inicio ? -1 : x.a.inicio > y.a.inicio ? 1 : impresso(x.g).localeCompare(impresso(y.g)));
-  const fer = linhasF.length ? secao('FÉRIAS NO PERÍODO', '', `<div class="fer">${linhasF.map(x => `<div><b>${esc(impresso(x.g))}</b><span>${esc(periodoFerias(x.a, ano, mes))}</span></div>`).join('')}</div>`) : '';
+  const linhasF = feriasPorGuarda(ferias).map(f => ({ g: getGuarda(f.guardaId), p: f.periodos })).filter(x => x.g).sort((x, y) => x.p[0].inicio < y.p[0].inicio ? -1 : x.p[0].inicio > y.p[0].inicio ? 1 : impresso(x.g).localeCompare(impresso(y.g)));
+  const fer = linhasF.length ? secao('FÉRIAS NO PERÍODO', '', `<div class="fer">${linhasF.map(x => `<div><b>${esc(impresso(x.g))}</b><span>${esc(x.p.map(a => periodoFerias(a, ano, mes)).join(' E '))}</span></div>`).join('')}</div>`) : '';
   // horas extras do mês (escala publicada junto com o edital)
   const rx = docIncluirExtras ? relatorioExtras(`${ano}-${p2(mes + 1)}`) : null, heDia = {};
   if (rx) rx.regs.forEach(x => { const d = Number(x.data.slice(8)); heDia[d] = (heDia[d] || 0) + 1; });
